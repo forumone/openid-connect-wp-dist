@@ -4,9 +4,13 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit80bbd6537f5346e7f6f486b29fdadc16
+class ComposerStaticInitc3339a651c5fa2d169594f3635f748a7
 {
     public static $prefixLengthsPsr4 = array (
+        'F' => 
+        array (
+            'Firebase\\JWT\\' => 13,
+        ),
         'C' => 
         array (
             'Composer\\Installers\\' => 20,
@@ -14,6 +18,10 @@ class ComposerStaticInit80bbd6537f5346e7f6f486b29fdadc16
     );
 
     public static $prefixDirsPsr4 = array (
+        'Firebase\\JWT\\' => 
+        array (
+            0 => __DIR__ . '/..' . '/firebase/php-jwt/src',
+        ),
         'Composer\\Installers\\' => 
         array (
             0 => __DIR__ . '/..' . '/composer/installers/src/Composer/Installers',
@@ -124,18 +132,27 @@ class ComposerStaticInit80bbd6537f5346e7f6f486b29fdadc16
         'F1OpenIDConnectWP\\OpenID_Connect_WP' => __DIR__ . '/../..' . '/openid-connect-wp.php',
         'F1OpenIDConnectWP\\OpenID_Connect_WP_Client' => __DIR__ . '/../..' . '/includes/openid-connect-wp-client.php',
         'F1OpenIDConnectWP\\OpenID_Connect_WP_Client_Wrapper' => __DIR__ . '/../..' . '/includes/openid-connect-wp-client-wrapper.php',
+        'F1OpenIDConnectWP\\OpenID_Connect_WP_JWT_Validator' => __DIR__ . '/../..' . '/includes/openid-connect-wp-jwt-validator.php',
         'F1OpenIDConnectWP\\OpenID_Connect_WP_Login_Form' => __DIR__ . '/../..' . '/includes/openid-connect-wp-login-form.php',
         'F1OpenIDConnectWP\\OpenID_Connect_WP_Option_Logger' => __DIR__ . '/../..' . '/includes/openid-connect-wp-option-logger.php',
         'F1OpenIDConnectWP\\OpenID_Connect_WP_Option_Settings' => __DIR__ . '/../..' . '/includes/openid-connect-wp-option-settings.php',
         'F1OpenIDConnectWP\\OpenID_Connect_WP_Settings_Page' => __DIR__ . '/../..' . '/includes/openid-connect-wp-settings-page.php',
+        'Firebase\\JWT\\BeforeValidException' => __DIR__ . '/..' . '/firebase/php-jwt/src/BeforeValidException.php',
+        'Firebase\\JWT\\CachedKeySet' => __DIR__ . '/..' . '/firebase/php-jwt/src/CachedKeySet.php',
+        'Firebase\\JWT\\ExpiredException' => __DIR__ . '/..' . '/firebase/php-jwt/src/ExpiredException.php',
+        'Firebase\\JWT\\JWK' => __DIR__ . '/..' . '/firebase/php-jwt/src/JWK.php',
+        'Firebase\\JWT\\JWT' => __DIR__ . '/..' . '/firebase/php-jwt/src/JWT.php',
+        'Firebase\\JWT\\JWTExceptionWithPayloadInterface' => __DIR__ . '/..' . '/firebase/php-jwt/src/JWTExceptionWithPayloadInterface.php',
+        'Firebase\\JWT\\Key' => __DIR__ . '/..' . '/firebase/php-jwt/src/Key.php',
+        'Firebase\\JWT\\SignatureInvalidException' => __DIR__ . '/..' . '/firebase/php-jwt/src/SignatureInvalidException.php',
     );
 
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit80bbd6537f5346e7f6f486b29fdadc16::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit80bbd6537f5346e7f6f486b29fdadc16::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit80bbd6537f5346e7f6f486b29fdadc16::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInitc3339a651c5fa2d169594f3635f748a7::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInitc3339a651c5fa2d169594f3635f748a7::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInitc3339a651c5fa2d169594f3635f748a7::$classMap;
 
         }, null, ClassLoader::class);
     }

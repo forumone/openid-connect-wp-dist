@@ -171,11 +171,15 @@ class OpenID_Connect_WP_Option_Logger {
 	/**
 	 * Keep the log count under the limit.
 	 *
-	 * @param array $logs The plugin logs.
+	 * @param mixed $logs The plugin logs. An array unless the stored option is corrupt.
 	 *
 	 * @return array
 	 */
 	private function upkeep_logs( $logs ) {
+		if ( ! is_array( $logs ) ) {
+			return array();
+		}
+
 		$items_to_remove = count( $logs ) - $this->log_limit;
 
 		if ( $items_to_remove > 0 ) {
@@ -255,7 +259,10 @@ class OpenID_Connect_WP_Option_Logger {
 							<?php print esc_html( ! empty( $log['response_time'] ) ? $log['response_time'] : '' ); ?>
 						</div>
 					</td>
-					<td class="col-data"><pre><?php var_dump( ! empty( $log['data'] ) ? $log['data'] : '' ); ?></pre></td>
+					<td class="col-data">
+						<?php $log_data = ! empty( $log['data'] ) ? print_r( $log['data'], true ) : ''; ?>
+						<pre><?php print esc_html( $log_data ); ?></pre>
+					</td>
 				</tr>
 			<?php } ?>
 			</tbody>

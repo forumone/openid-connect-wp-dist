@@ -97,6 +97,33 @@ class OpenID_Connect_WP_Client {
 	private $acr_values;
 
 	/**
+	 * The JWKS endpoint URL for ID token signature verification.
+	 *
+	 * @see OpenID_Connect_WP_Option_Settings::endpoint_jwks
+	 *
+	 * @var string
+	 */
+	private $endpoint_jwks;
+
+	/**
+	 * The issuer expected in the ID token.
+	 *
+	 * @see OpenID_Connect_WP_Option_Settings::issuer
+	 *
+	 * @var string
+	 */
+	private $issuer;
+
+	/**
+	 * The JWKS cache lifetime in seconds.
+	 *
+	 * @see OpenID_Connect_WP_Option_Settings::jwks_cache_ttl
+	 *
+	 * @var int
+	 */
+	private $jwks_cache_ttl;
+
+	/**
 	 * The state time limit. States are only valid for 3 minutes.
 	 *
 	 * @see OpenID_Connect_WP_Option_Settings::state_time_limit
@@ -123,10 +150,13 @@ class OpenID_Connect_WP_Client {
 	 * @param string                          $endpoint_token    @see OpenID_Connect_WP_Option_Settings::endpoint_token for description.
 	 * @param string                          $redirect_uri      @see OpenID_Connect_WP_Option_Settings::redirect_uri for description.
 	 * @param string                          $acr_values        @see OpenID_Connect_WP_Option_Settings::acr_values for description.
+	 * @param string                          $endpoint_jwks     @see OpenID_Connect_WP_Option_Settings::endpoint_jwks for description.
+	 * @param string                          $issuer            @see OpenID_Connect_WP_Option_Settings::issuer for description.
+	 * @param int                             $jwks_cache_ttl    @see OpenID_Connect_WP_Option_Settings::jwks_cache_ttl for description.
 	 * @param int                             $state_time_limit  @see OpenID_Connect_WP_Option_Settings::state_time_limit for description.
 	 * @param OpenID_Connect_WP_Option_Logger $logger            The plugin logging object instance.
 	 */
-	public function __construct( string $client_id, string $client_secret, string $scope, string $endpoint_login, string $endpoint_userinfo, string $endpoint_token, string $redirect_uri, string $acr_values, int $state_time_limit, OpenID_Connect_WP_Option_Logger $logger ) {
+	public function __construct( string $client_id, string $client_secret, string $scope, string $endpoint_login, string $endpoint_userinfo, string $endpoint_token, string $redirect_uri, string $acr_values, string $endpoint_jwks, string $issuer, int $jwks_cache_ttl, int $state_time_limit, OpenID_Connect_WP_Option_Logger $logger ) {
 		$this->client_id = $client_id;
 		$this->client_secret = $client_secret;
 		$this->scope = $scope;
@@ -135,6 +165,9 @@ class OpenID_Connect_WP_Client {
 		$this->endpoint_token = $endpoint_token;
 		$this->redirect_uri = $redirect_uri;
 		$this->acr_values = $acr_values;
+		$this->endpoint_jwks = $endpoint_jwks;
+		$this->issuer = $issuer;
+		$this->jwks_cache_ttl = $jwks_cache_ttl;
 		$this->state_time_limit = $state_time_limit;
 		$this->logger = $logger;
 	}
@@ -365,8 +398,8 @@ class OpenID_Connect_WP_Client {
 	 * @return string
 	 */
 	public function new_state( $redirect_to ) {
-		// New state w/ timestamp.
-		$state = md5( mt_rand() . microtime( true ) );
+		// New state with cryptographically secure random bytes.
+		$state = bin2hex( random_bytes( 16 ) );
 		$state_value = array(
 			$state => array(
 				'redirect_to' => $redirect_to,
@@ -441,6 +474,9 @@ class OpenID_Connect_WP_Client {
 	/**
 	 * Extract the id_token_claim from the token_response.
 	 *
+	 * When a JWKS endpoint is configured, the id_token signature and claims are verified against it.
+	 * Otherwise the claim is decoded without verification, exactly as before.
+	 *
 	 * @param array $token_response The token response.
 	 *
 	 * @return array|\WP_Error
@@ -449,6 +485,31 @@ class OpenID_Connect_WP_Client {
 		// Validate there is an id_token.
 		if ( ! isset( $token_response['id_token'] ) ) {
 			return new \WP_Error( 'no-identity-token', __( 'No identity token.', 'openid-connect-wp' ), $token_response );
+		}
+
+		// Verify the signature when a JWKS endpoint is configured.
+		if ( ! empty( $this->endpoint_jwks ) ) {
+			if ( ! class_exists( 'Firebase\JWT\JWT' ) ) {
+				// Fail closed: a configured JWKS must never fall back to unverified decoding.
+				$this->logger->log( 'The firebase/php-jwt library is not installed, so the id_token cannot be verified.', 'jwt-library-missing' );
+				return new \WP_Error( 'jwt-library-missing', __( 'JWT verification library is not available.', 'openid-connect-wp' ), $token_response );
+			}
+
+			$jwt_validator = new OpenID_Connect_WP_JWT_Validator(
+				$this->endpoint_jwks,
+				$this->client_id,
+				$this->get_expected_issuer(),
+				$this->jwks_cache_ttl,
+				$this->logger
+			);
+
+			$id_token_claim = $jwt_validator->validate_id_token( $token_response['id_token'] );
+
+			if ( is_wp_error( $id_token_claim ) ) {
+				$this->logger->log( $id_token_claim, 'jwt-validation-failed' );
+			}
+
+			return $id_token_claim;
 		}
 
 		// Break apart the id_token in the response for decoding.
@@ -471,6 +532,28 @@ class OpenID_Connect_WP_Client {
 		);
 
 		return $id_token_claim;
+	}
+
+	/**
+	 * Get the issuer to expect when verifying the id_token signature.
+	 *
+	 * Uses the configured issuer. When none is set, falls back to the scheme and host of the login
+	 * endpoint, which suits most providers but not those with a path in the issuer (set the Issuer
+	 * setting for those).
+	 *
+	 * @return string
+	 */
+	private function get_expected_issuer() {
+		if ( ! empty( $this->issuer ) ) {
+			return $this->issuer;
+		}
+
+		$parsed = wp_parse_url( $this->endpoint_login );
+		if ( empty( $parsed['scheme'] ) || empty( $parsed['host'] ) ) {
+			return '';
+		}
+
+		return $parsed['scheme'] . '://' . $parsed['host'] . ( isset( $parsed['port'] ) ? ':' . $parsed['port'] : '' );
 	}
 
 	/**
@@ -546,7 +629,8 @@ class OpenID_Connect_WP_Client {
 		}
 
 		// Make sure the id_token sub equals the user_claim sub, according to spec.
-		if ( $id_token_claim['sub'] !== $user_claim['sub'] ) {
+		$id_token_sub = $this->get_sub_as_string( $id_token_claim );
+		if ( '' === $id_token_sub || $id_token_sub !== $this->get_sub_as_string( $user_claim ) ) {
 			return new \WP_Error( 'incorrect-user-claim', __( 'Incorrect user claim.', 'openid-connect-wp' ), func_get_args() );
 		}
 
@@ -569,5 +653,27 @@ class OpenID_Connect_WP_Client {
 	 */
 	public function get_subject_identity( $id_token_claim ) {
 		return $id_token_claim['sub'];
+	}
+
+	/**
+	 * Get the sub claim as a string.
+	 *
+	 * Some IDPs send a numeric sub as an integer in one response and a string in another.
+	 * Any other type counts as missing.
+	 *
+	 * @param mixed $claim The claim set.
+	 *
+	 * @return string The sub, or an empty string if it is missing or not a string or integer.
+	 */
+	private function get_sub_as_string( $claim ) {
+		if ( ! is_array( $claim ) || ! isset( $claim['sub'] ) ) {
+			return '';
+		}
+
+		if ( is_int( $claim['sub'] ) ) {
+			return (string) $claim['sub'];
+		}
+
+		return is_string( $claim['sub'] ) ? $claim['sub'] : '';
 	}
 }

@@ -16,7 +16,7 @@
  * Plugin Name:       OpenID Connect for WP
  * Plugin URI:        https://github.com/forumone/openid-connect-wp-dist
  * Description:       Connect to an OpenID Connect identity provider using Authorization Code Flow.
- * Version:           4.0.0
+ * Version:           4.1.0
  * Requires at least: 5.0
  * Requires PHP:      7.4
  * Author:            forum1
@@ -113,7 +113,7 @@ class OpenID_Connect_WP {
 	 *
 	 * @var string
 	 */
-	const VERSION = '4.0.0';
+	const VERSION = '4.1.0';
 
 	/**
 	 * Plugin settings.
@@ -175,6 +175,9 @@ class OpenID_Connect_WP {
 			$this->settings->endpoint_token,
 			$this->get_redirect_uri( $this->settings ),
 			$this->settings->acr_values,
+			(string) $this->settings->endpoint_jwks,
+			(string) $this->settings->issuer,
+			(int) $this->settings->jwks_cache_ttl,
 			$this->get_state_time_limit( $this->settings ),
 			$this->logger
 		);
@@ -396,6 +399,9 @@ class OpenID_Connect_WP {
 				'endpoint_userinfo'    => defined( 'OIDC_ENDPOINT_USERINFO_URL' ) ? OIDC_ENDPOINT_USERINFO_URL : '',
 				'endpoint_token'       => defined( 'OIDC_ENDPOINT_TOKEN_URL' ) ? OIDC_ENDPOINT_TOKEN_URL : '',
 				'endpoint_end_session' => defined( 'OIDC_ENDPOINT_LOGOUT_URL' ) ? OIDC_ENDPOINT_LOGOUT_URL : '',
+				'endpoint_jwks'        => defined( 'OIDC_ENDPOINT_JWKS_URL' ) ? OIDC_ENDPOINT_JWKS_URL : '',
+				'issuer'               => defined( 'OIDC_ISSUER' ) ? OIDC_ISSUER : '',
+				'jwks_cache_ttl'       => 3600,
 				'acr_values'           => defined( 'OIDC_ACR_VALUES' ) ? OIDC_ACR_VALUES : '',
 
 				// Non-standard settings.

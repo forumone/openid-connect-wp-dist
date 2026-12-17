@@ -244,6 +244,7 @@ class OpenID_Connect_WP_Client_Wrapper {
 		);
 
 		$url = apply_filters( 'openid-connect-wp-auth-url', $url );
+		$url = esc_url_raw( $url );
 		$this->logger->log( $url, 'make_authentication_url' );
 		return $url;
 	}
@@ -303,7 +304,7 @@ class OpenID_Connect_WP_Client_Wrapper {
 		}
 
 		// Capture the time so that access token expiration can be calculated later.
-		$token_response[] = time();
+		$token_response['time'] = time();
 
 		update_user_meta( $user_id, 'openid-connect-wp-last-token-response', $token_response );
 		$this->save_refresh_token( $manager, $token, $token_response );
@@ -566,7 +567,10 @@ class OpenID_Connect_WP_Client_Wrapper {
 
 		// Provide backwards compatibility for customization using the deprecated cookie method.
 		if ( ! empty( $_COOKIE[ self::COOKIE_REDIRECT_KEY ] ) ) {
-			$redirect_url = esc_url_raw( wp_unslash( $_COOKIE[ self::COOKIE_REDIRECT_KEY ] ) );
+			$redirect_url = wp_validate_redirect(
+				esc_url_raw( wp_unslash( $_COOKIE[ self::COOKIE_REDIRECT_KEY ] ) ),
+				home_url()
+			);
 		}
 
 		// Only do redirect-user-back action hook when the plugin is configured for it.
@@ -734,23 +738,29 @@ class OpenID_Connect_WP_Client_Wrapper {
 			)
 		);
 
-		// If we found existing users, grab the first one returned.
+		// The database comparison ignores case and accents, so only accept a user whose stored identity is the same string.
+		foreach ( $user_query->get_results() as $user ) {
+			$stored_identities = get_user_meta( $user->ID, 'openid-connect-wp-subject-identity', false );
+			if ( in_array( strval( $subject_identity ), array_map( 'strval', $stored_identities ), true ) ) {
+				return $user;
+			}
+		}
+
 		if ( $user_query->get_total() > 0 ) {
-			$users = $user_query->get_results();
-			return $users[0];
+			$this->logger->log( 'No user has exactly this subject identity; users with a similar one were ignored.', __METHOD__ );
 		}
 
 		return false;
 	}
 
 	/**
-	 * Avoid user_login collisions by incrementing.
+	 * Get the user name the IDP provides, before it is sanitized.
 	 *
 	 * @param array $user_claim The IDP authenticated user claim data.
 	 *
-	 * @return string|\WP_Error
+	 * @return mixed The claim value, or an empty string when there is none.
 	 */
-	private function get_username_from_claim( $user_claim ) {
+	private function get_desired_username_from_claim( $user_claim ) {
 
 		// @var string $desired_username
 		$desired_username = '';
@@ -769,6 +779,19 @@ class OpenID_Connect_WP_Client_Wrapper {
 			$tmp = explode( '@', $user_claim['email'] );
 			$desired_username = $tmp[0];
 		}
+		return $desired_username;
+	}
+
+	/**
+	 * Avoid user_login collisions by incrementing.
+	 *
+	 * @param array $user_claim The IDP authenticated user claim data.
+	 *
+	 * @return string|\WP_Error
+	 */
+	private function get_username_from_claim( $user_claim ) {
+
+		$desired_username = $this->get_desired_username_from_claim( $user_claim );
 		if ( empty( $desired_username ) ) {
 			// Nothing to build a name from.
 			return new \WP_Error( 'no-username', __( 'No appropriate username found.', 'openid-connect-wp' ), $user_claim );
@@ -1048,12 +1071,35 @@ class OpenID_Connect_WP_Client_Wrapper {
 		// Before trying to create the user, first check if a matching user exists.
 		if ( $this->settings->link_existing_users ) {
 			$uid = null;
+			$claimed_value = '';
+			$stored_value = '';
 			if ( $this->settings->identify_with_username ) {
 				$uid = username_exists( $username );
+				if ( ! empty( $uid ) ) {
+					// Compare the user name before it is sanitized, without any email domain.
+					$desired_username = $this->get_desired_username_from_claim( $user_claim );
+					$claimed_value = is_scalar( $desired_username ) ? explode( '@', (string) $desired_username )[0] : '';
+					$stored_value = get_userdata( $uid )->user_login;
+				}
 			} else {
 				$uid = email_exists( $email );
+				if ( ! empty( $uid ) ) {
+					$claimed_value = trim( $email );
+					$stored_value = get_userdata( $uid )->user_email;
+				}
 			}
 			if ( ! empty( $uid ) ) {
+				// The database lookup ignores accents, so the matched user must have this same value, ignoring ASCII letter case.
+				if ( $this->lowercase_ascii( $claimed_value ) !== $this->lowercase_ascii( $stored_value ) ) {
+					$this->logger->log( "Existing user ($uid) not linked: its stored value differs from the claim.", __METHOD__ );
+					return new \WP_Error( 'link-user-mismatch', __( 'Your login could not be linked to an existing account. Contact the site administrator.', 'openid-connect-wp' ), $user_claim );
+				}
+
+				$can_link = $this->validate_existing_user_link( $uid, $subject_identity, $user_claim );
+				if ( is_wp_error( $can_link ) ) {
+					return $can_link;
+				}
+
 				$user = $this->update_existing_user( $uid, $subject_identity );
 				do_action( 'openid-connect-wp-update-user-using-current-claim', $user, $user_claim );
 				$end_time = microtime( true );
@@ -1134,5 +1180,39 @@ class OpenID_Connect_WP_Client_Wrapper {
 
 		// Return our updated user.
 		return get_user_by( 'id', $uid );
+	}
+
+	/**
+	 * Check whether an existing WordPress user may be linked to the authenticated IDP identity.
+	 *
+	 * A user already linked to a different IDP identity is never linked to another one.
+	 *
+	 * @param int                  $uid              The matched WordPress user ID.
+	 * @param string               $subject_identity The authenticated user's identity with the IDP.
+	 * @param array<string, mixed> $user_claim       The authorized user claim.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public function validate_existing_user_link( $uid, $subject_identity, $user_claim ) {
+		$existing_identity = get_user_meta( $uid, 'openid-connect-wp-subject-identity', true );
+		if ( ! empty( $existing_identity ) && strval( $existing_identity ) !== strval( $subject_identity ) ) {
+			$this->logger->log( "Existing user ($uid) not linked: it is already linked to a different identity.", __METHOD__ );
+			return new \WP_Error( 'link-identity-mismatch', __( 'Your login could not be linked to an existing account. Contact the site administrator.', 'openid-connect-wp' ), $user_claim );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Lowercase the letters A to Z only.
+	 *
+	 * Used in place of strtolower(), which follows the locale before PHP 8.2.
+	 *
+	 * @param string $value The text to lowercase.
+	 *
+	 * @return string
+	 */
+	private function lowercase_ascii( $value ) {
+		return strtr( $value, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz' );
 	}
 }

@@ -3,7 +3,7 @@ Contributors: daggerhart, tnolte, forum1
 Tags: security, login, oauth2, openidconnect, apps, authentication, autologin, sso
 Requires at least: 5.0
 Tested up to: 6.6.2
-Stable tag: 4.0.0
+Stable tag: 4.1.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html

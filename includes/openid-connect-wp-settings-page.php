@@ -279,6 +279,29 @@ class OpenID_Connect_WP_Settings_Page {
 				'disabled'    => defined( 'OIDC_ENDPOINT_LOGOUT_URL' ),
 				'section'     => 'client_settings',
 			),
+			'endpoint_jwks'    => array(
+				'title'       => __( 'JWKS Endpoint URL', 'openid-connect-wp' ),
+				'description' => __( 'Identity provider JSON Web Key Set endpoint. When set, the id_token signature is verified against it. When empty, the signature is not verified and nothing changes from previous behavior.', 'openid-connect-wp' ),
+				'example'     => 'https://example.com/.well-known/jwks.json',
+				'type'        => 'text',
+				'disabled'    => defined( 'OIDC_ENDPOINT_JWKS_URL' ),
+				'section'     => 'client_settings',
+			),
+			'issuer'           => array(
+				'title'       => __( 'Issuer', 'openid-connect-wp' ),
+				'description' => __( 'The exact value the identity provider puts in the id_token "iss" claim. Only used when a JWKS endpoint is set. When empty, the scheme and host of the login endpoint are used, which does not suit providers whose issuer includes a path.', 'openid-connect-wp' ),
+				'example'     => 'https://example.com/oauth2/default',
+				'type'        => 'text',
+				'disabled'    => defined( 'OIDC_ISSUER' ),
+				'section'     => 'client_settings',
+			),
+			'jwks_cache_ttl'   => array(
+				'title'       => __( 'JWKS Cache Lifetime', 'openid-connect-wp' ),
+				'description' => __( 'How long, in seconds, to cache the JWKS before fetching it again.', 'openid-connect-wp' ),
+				'example'     => '3600',
+				'type'        => 'number',
+				'section'     => 'client_settings',
+			),
 			'acr_values'    => array(
 				'title'       => __( 'ACR values', 'openid-connect-wp' ),
 				'description' => __( 'Use a specific defined authentication contract from the IDP - optional.', 'openid-connect-wp' ),
@@ -450,11 +473,6 @@ class OpenID_Connect_WP_Settings_Page {
 				settings_fields( $this->settings_field_group );
 				do_settings_sections( $this->options_page_name );
 				submit_button();
-
-				// Simple debug to view settings array.
-				if ( isset( $_GET['debug'] ) ) {
-					var_dump( $this->settings->get_values() );
-				}
 				?>
 			</form>
 
